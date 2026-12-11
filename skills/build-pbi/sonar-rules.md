@@ -24,15 +24,16 @@ Applies when the change adds or edits `.cs` files. Hits on lines the change did 
 | S3358 | A nested ternary (`a ? b : c ? d : e`). Sonar-only, not visible in a local build. | An `if`/`return` chain or a `switch` expression. |
 | S3871 | A non-`public` exception type. Sonar-only, not visible in a local build. | Make the exception type `public`. This is the only fix, even when the type never leaves the class that throws and catches it. |
 | S2219 | A constant pattern against a named constant, `x is SomeConst` (observed: `result.Error.Code is UploadErrors.UploadRowLimitExceededErrorCode`; Sonar's message "Use a 'null' check instead" does not fully explain it). Sonar-only, not visible in a local build. | `x == SomeConst`, or for strings `string.Equals(x, SomeConst, StringComparison.Ordinal)` (used on PR 119063; a rescan has not yet confirmed it clears the finding). |
+| S2583 | A condition that is always `true` or always `false` where it is evaluated, so one branch never runs: a null check on a value the nullable flow already proves non-null (for example after a guard or `?? throw`), re-testing a condition an enclosing `if` or an earlier `return` already settled, or a check on a value assigned a constant just above. Sonar-only, not visible in a local build. | Remove the dead check and its unreachable branch. If the check is there to defend against a caller, put the guard where the value enters and keep one check. Do not silence it with `!` or a cast. |
 
 ## Check before handing back
 
-A clean local build does not prove a clean Sonar scan. The local NUnit.Analyzers (4.15.0) does not flag NUnit2045 inside non-`[Test]` helpers, and S2692, S3267, S3776, S3218, S3398, S3358, S3871 and S2219 are Sonar-only (the repositories do not reference SonarAnalyzer.CSharp). S6605 and S6603 may not show locally either; treat them as Sonar-only.
+A clean local build does not prove a clean Sonar scan. The local NUnit.Analyzers (4.15.0) does not flag NUnit2045 inside non-`[Test]` helpers, and S2692, S3267, S3776, S3218, S3398, S3358, S3871, S2219 and S2583 are Sonar-only (the repositories do not reference SonarAnalyzer.CSharp). S6605 and S6603 may not show locally either; treat them as Sonar-only.
 
 1. Build each changed project with its own SARIF log, outside the repository clone (for example `<RUN_FOLDER>/sarif/`):
    `dotnet build <proj> --no-incremental --no-dependencies -p:ErrorLog=<RUN_FOLDER>/sarif/<proj>.sarif`
 2. List the results on added lines of `git diff -U0 origin/<PBI_BRANCH>...HEAD`. Fix every hit on a new line.
-3. Read the new lines for the rules the build misses: ungrouped asserts in test helpers (NUnit2045), and the Sonar-only rules `IndexOf(...) > 0` (S2692), a loop whose whole body is one `if` on the loop variable (S3267), deeply nested or branchy methods (S3776), nested-type members named like outer members (S3218), outer `private static` methods used only by a nested class (S3398), nested ternaries (S3358), non-public exception types (S3871), `x is SomeConst` (S2219), and `.Any(pred)`/`.All(pred)` on a `List<T>` or array (S6605/S6603).
+3. Read the new lines for the rules the build misses: ungrouped asserts in test helpers (NUnit2045), and the Sonar-only rules `IndexOf(...) > 0` (S2692), a loop whose whole body is one `if` on the loop variable (S3267), deeply nested or branchy methods (S3776), nested-type members named like outer members (S3218), outer `private static` methods used only by a nested class (S3398), nested ternaries (S3358), non-public exception types (S3871), `x is SomeConst` (S2219), conditions that are always true or false (S2583), and `.Any(pred)`/`.All(pred)` on a `List<T>` or array (S6605/S6603).
 4. Do not commit analyzer config used for the check (for example a temporary `.editorconfig` that raises severities).
 5. Say in the report which projects were checked and that no hit remains on a new line.
 
@@ -40,7 +41,7 @@ A clean local build does not prove a clean Sonar scan. The local NUnit.Analyzers
 
 The code reviewer checks the table on added lines of the whole task diff (`origin/<PBI_BRANCH>...<TASK_BRANCH>`), not only the last commit. Each hit is a must-fix with `file:line` and the rule id.
 
-The code reviewer reads every added loop for S3267, and the added lines for the other Sonar-only rules: S3776, S3218, S3398, S3358, S3871, S2219, S6605 and S6603. No local build or SARIF log shows them, so reading the new lines is the only check before Sonar.
+The code reviewer reads every added loop for S3267, and the added lines for the other Sonar-only rules: S3776, S3218, S3398, S3358, S3871, S2219, S2583, S6605 and S6603. No local build or SARIF log shows them, so reading the new lines is the only check before Sonar.
 
 ## Findings on a PR
 
