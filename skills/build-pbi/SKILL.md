@@ -27,7 +27,7 @@ The user names a PBI (ID or URL) that is refined, has child Tasks, and should be
 ## Hard rules
 
 - **Freshness gate `[GLB-071]` / ADR-0033.** Run `Test-PolicySnapshotFreshness.ps1` (see [reference.md](reference.md#freshness-gate)) before: the first ADO write, each Task start, each PR open, each merge, each state change. Only `InSync` proceeds. Any known-stale verdict: stop and ask the user to regenerate with `New-CursorWorkspace.ps1`. `Unreachable`: proceed only when the user directs that one action; add the ADR-0033 D5 disclosure line to the PR description.
-- **ADO only through Tooling `ado/*` scripts** (`[ADO-005]`–`[ADO-007]`). Resolve names and parameters from `Pxp.Unity.Agents.Tooling/ado/README.md` at time of use. No `az boards`, `az repos` or REST calls by hand.
+- **ADO only through Tooling `ado/*` scripts** (`[ADO-005]`–`[ADO-007]`). Resolve names and parameters from `Pxp.Unity.Agents.Tooling/ado/README.md` at time of use. No `az boards`, `az repos` or REST calls by hand. One exception: PR threads are read through the Tooling shared module until an `ado/*` script lists them ([reference.md](reference.md#pr-threads-read)).
 - **Routing at run time** from `routing.json` steps RT-101 to RT-107. No repo-type table in this skill.
 - **One repository per PR** (`[GLB-022]`). A multi-repo PBI gets one PBI branch, one set of task PRs and one final PR per repo.
 - **QA Tasks are not built.** A child Task whose title starts with `QA:` (filed by `refine-pbi`) belongs to a person. Never start, implement, re-state or close it; list it in the ledger as excluded and in the report as remaining human work. The agent QA pass in step 4 does not replace it.
@@ -185,7 +185,7 @@ The resume is always offered as a New task card from the stopping session, never
 1. Preconditions and freshness gate, as for a new run. Resolve routing again; never take it from the ledger.
 2. Read `ledger.md` and `conditions.md`. Do not read `reports/`.
 3. Reconcile each Task against Azure DevOps and `origin` ([reference.md](reference.md#resume-reconcile)). Where the ledger disagrees, Azure DevOps and `origin` win; correct the ledger and say what changed.
-4. If the run folder is missing (another machine, or deleted): rebuild `inputs/` and `ledger.md` from the PBI, the Task states, the PRs linked to each Task, and `git log origin/<PBI branch>`. `conditions.md` cannot be rebuilt without a Tooling script that lists PR threads; stop and ask the user whether to continue without the carried conditions.
+4. If the run folder is missing (another machine, or deleted): rebuild `inputs/` and `ledger.md` from the PBI, the Task states, the PRs linked to each Task, and `git log origin/<PBI branch>`. Rebuild the conditions in `conditions.md` from the `review_record:` threads on each task PR and the final PR, read as in [reference.md](reference.md#pr-threads-read). Decisions given only in chat are not in a thread; list the rebuilt rows and ask the user to confirm them or add what is missing. If the read fails, stop and ask the user whether to continue without the carried conditions.
 5. Tell the user the resume point in one line per Task (done, or its stage) and continue from the first Task that is not done. Stages after the Tasks (QA, final PR, PBI comment) resume the same way.
 6. A PR that was waiting for merge direction is asked about again.
 
@@ -194,7 +194,7 @@ The resume is always offered as a New task card from the stopping session, never
 `build-pbi <PBIId> --followup <source>`, run while the final PR is active, for findings raised on it (a reviewer's comments, analyzer findings).
 
 1. **Start.** Preconditions, freshness gate, then resume reconcile. The final PR must be `active`. If it is completed or abandoned, stop: the change needs its own work item.
-2. **Collect.** Read the final PR's threads from `<source>` and save them unedited to `inputs/followup-<n>-findings.md`. Use a Tooling `ado/*` script; if none lists PR threads, ask the user to paste the findings or to approve the read. Do not paste them into chat.
+2. **Collect.** Read the final PR's threads from `<source>` and save them unedited to `inputs/followup-<n>-findings.md`. No Tooling `ado/*` script lists PR threads yet; read them through the Tooling shared module as in [reference.md](reference.md#pr-threads-read). For `--followup sonar`, keep the threads whose first comment's author is `svc_unity_sonar`. If the read fails, ask the user to paste the findings or to approve another read. Do not paste them into chat.
 3. **Classify.** One row per finding in `pr/followup-<n>-plan.md` ([reference.md](reference.md#follow-up-plan)): `fix`, `settled` (a Decisions row already answers it), `decide` (the implementation would fork), `separate item` (outside this PBI), or `not a change` (the reviewer accepted it as built).
 4. **Stop on scope.** If a finding changes an acceptance criterion or the PBI's Scope, stop and report it. This skill does not edit PBI fields.
 5. **Agree the plan.** Show the user the counts per class and every `decide` row as a question. Wait. Record each answer, and each ruling the reviewer gave, as a Decisions row in `conditions.md`, marked by who decided; a ruling that changes an earlier decision supersedes it.

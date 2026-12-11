@@ -233,7 +233,8 @@ If the diff adds or edits .cs files: check every rule in
 <EDIE_SKILLS>/build-pbi/sonar-rules.md on the added lines of the whole diff. Each hit
 is a must-fix with file:line and the rule id.
 Read every added loop for S3267, and the added lines for S3776, S3218, S3398, S3358,
-S3871, S2219, S6605 and S6603 (Sonar-only; no local build shows them).
+S3871, S2219, S2583, S6605 and S6603 (Sonar-only; no local build shows them).
+For S2583, look for a local assigned only inside a lambda and then tested or compared.
 You may add tests; do not change product behaviour. Say if you added tests.
 Check the open conditions that apply to Task <TaskId> or to "all". Put anything a
 later Task, the final PR or the approver must honour in NEW-CONDITIONS, one line each.
@@ -329,6 +330,29 @@ End with the QA handback block and nothing else. Do not repeat the report.
 ```
 
 If the app cannot start, that is `NOT VERIFIED` and counts as a QA loop.
+
+## PR threads (read)
+
+No `Pxp.Unity.Agents.Tooling/ado/*` script lists PR threads yet. Read them through the Tooling shared module, which the `ado/*` scripts import too. The call is a GET (the default `-HttpMethod`); it writes nothing.
+
+```powershell
+$shared = './Pxp.Unity.Agents.Tooling/shared'
+Import-Module (Join-Path $shared 'Logging.psm1')    -Force
+Import-Module (Join-Path $shared 'Validation.psm1') -Force
+Import-Module (Join-Path $shared 'Ado.psm1')        -Force
+$threads = (Invoke-AdoDevOpsInvoke -Area git -Resource pullRequestThreads -RouteParameters @('project=Unity', 'repositoryId=<repo>', 'pullRequestId=<id>')).value
+```
+
+Filter by what you need:
+
+- `--followup sonar`: `$threads | Where-Object { $_.comments[0].author.uniqueName -like 'svc_unity_sonar*' }`.
+- Review records (resume rebuild of `conditions.md`): `$threads | Where-Object { $_.comments[0].content -like 'review_record:*' }`, on each task PR and the final PR.
+
+Save the filtered threads unedited (`ConvertTo-Json -Depth 10`) to the run folder. Do not paste them into chat. Use only this GET; never post, reply or change a thread status this way.
+
+If the import or the call fails (for example `az` is not signed in), fall back: ask the user to paste the findings or to approve another read.
+
+A dedicated `Get-PullRequestThreads.ps1` belongs in `Pxp.Unity.Agents.Tooling/ado/`. That is a Tooling follow-up; until it exists, use the call above.
 
 ## Follow-up plan
 
