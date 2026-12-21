@@ -75,3 +75,29 @@ PR !C                 description updated; QA thread posted and closed
 Human reviews and merges PR !C, then:
 
 `build-pbi 312486 --close` → confirms PR !C completed into `<defaultBranch>` → PBI `Done`.
+
+## Example: library change shown in a host app
+
+Illustrative only. A PBI changes an Angular library that the Portal installs. At load, the Portal's `package.json` has `"<package>": ">=26.13.5"` and its `package-lock.json` locks `26.13.5`: the ledger records both. The build runs as above and the library's final PR merges; the pipeline publishes `26.25.12`.
+
+```text
+build-pbi <id> --bump
+gate                  library final PR completed; npm view: 26.25.12 gitHead descends from the merge
+branch                <PBI branch>-bump from origin/<Portal default>, own worktree
+package.json          ">=26.13.5" → ">=26.25.12"   (not "^26.25.12": the operator stays)
+package-lock.json     <package> and its needs; new third-party deps at the library lock's versions
+Dockerfile npm        lock file unchanged
+change list           every library PR from 26.13.5 to 26.25.12, with Stage / Production visibility
+verify                en.json has every key; npm ci, prod build, unit tests pass; selectors in bundle
+PR !E                 ready for review → Portal default branch; routed review PASS; never merged here
+```
+
+Then a human merges PR !E, Dev is deployed, a person runs the `QA:` Task, and `build-pbi <id> --close` finds the Portal locks `26.25.12`.
+
+## Walk-through: the next step
+
+| Situation | `--close` reads | Next step |
+|---|---|---|
+| Library + Portal PBI, library final PR merged, `26.25.12` published, Portal still locks `26.13.5` | final PR completed; Portal locks an older version (and the `QA:` Task not `Done`) | Blockers listed together; offer `build-pbi <id> --bump`. After it: merge the bump PR, deploy Dev, run the `QA:` Task, `--close`. |
+| Backend-only PBI (no slice ships as a package) | ledger `Packages: none`; no host check | Final PR merges → deploy → `QA:` Task → `--close`. `--bump` is never offered. |
+| Library final PR merged, pipeline not finished (`npm view` shows only `26.13.5`) | — (`--bump` run) | `--bump` stops at the gate: "not published yet; newest is 26.13.5". Run `--bump` again once the pipeline publishes. `--close` would list the old lock as a blocker. |

@@ -7,7 +7,10 @@ description: >-
   independent code/security review per task PR, a human-directed squash merge
   per Task, one QA pass against the PBI acceptance criteria, then one
   ready-for-review PR from the PBI branch to the default branch so a human
-  reviews a single PR. Moves Task and PBI states per ADO-010/011. Use when the
+  reviews a single PR. When the PBI changes a published package (an Angular
+  library a host app installs), a later --bump run opens the host's version
+  bump PR, without which the change never reaches the deployed host. Moves
+  Task and PBI states per ADO-010/011. Use when the
   user says build-pbi, build a PBI, implement a PBI with its Tasks, or names a
   PBI ID to implement (for example PBI 312486).
 ---
@@ -26,7 +29,8 @@ The user names a PBI (ID or URL) that is refined, has child Tasks, and should be
 
 ## Hard rules
 
-- **Freshness gate `[GLB-071]` / ADR-0033.** Run `Test-PolicySnapshotFreshness.ps1` (see [reference.md](reference.md#freshness-gate)) before: the first ADO write, each Task start, each PR open, each merge, each state change. Only `InSync` proceeds. Any known-stale verdict: stop and ask the user to regenerate with `New-CursorWorkspace.ps1`. `Unreachable`: proceed only when the user directs that one action; add the ADR-0033 D5 disclosure line to the PR description.
+- **Freshness gate `[GLB-071]` / ADR-0033.** Run `Test-PolicySnapshotFreshness.ps1` (see [reference.md](reference.md#freshness-gate)) before: the first ADO write, each Task start, each PR open, each merge, each state change. Only `InSync` proceeds. Any known-stale verdict: stop and ask the user to approve the refresh command from [reference.md](reference.md#freshness-gate) (with `-EmitClaudeBindings` when the workspace has generated Claude files). Once approved, that approval covers later refreshes in the same session; report each one you run. `Unreachable`: proceed only when the user directs that one action; add the ADR-0033 D5 disclosure line to the PR description.
+- **A package change reaches the host only through `--bump`.** When a repo slice ships as an npm package that a host app installs (for example an Angular library the Portal consumes), merging its final PR publishes a new version, but the host's `package-lock.json` still pins the old one. The order is: library and texts final PRs merge → package published → bump PR in the host merges → Dev deployed → a person runs the `QA:` Task → `--close`. Never say the UI is available before the bump is deployed. See [Bump](#bump---bump).
 - **ADO only through Tooling `ado/*` scripts** (`[ADO-005]`–`[ADO-007]`). Resolve names and parameters from `Pxp.Unity.Agents.Tooling/ado/README.md` at time of use. No `az boards`, `az repos` or REST calls by hand. One exception: PR threads are read through the Tooling shared module until an `ado/*` script lists them ([reference.md](reference.md#pr-threads-read)).
 - **Routing at run time** from `routing.json` steps RT-101 to RT-107. No repo-type table in this skill.
 - **One repository per PR** (`[GLB-022]`). A multi-repo PBI gets one PBI branch, one set of task PRs and one final PR per repo.
@@ -70,7 +74,7 @@ Stop and ask if any fails.
 
 Required: PBI ID.
 
-Optional: Task order; PBI branch name; repos to include; `--resume` (see [Resume](#resume---resume)); `--followup <source>` (see [Follow-up](#follow-up---followup)), where `<source>` is who raised findings on the final PR: a reviewer's name, `sonar`, or a short phrase; `--close` (see [Close](#close---close)).
+Optional: Task order; PBI branch name; repos to include; `--resume` (see [Resume](#resume---resume)); `--followup <source>` (see [Follow-up](#follow-up---followup)), where `<source>` is who raised findings on the final PR: a reviewer's name, `sonar`, or a short phrase; `--bump` (see [Bump](#bump---bump)); `--close` (see [Close](#close---close)).
 
 Load, in order:
 
@@ -78,7 +82,8 @@ Load, in order:
 2. Owning repos from PBI Scope, Technical Implementation Details, the Task descriptions (`refine-pbi` writes the detail there), an older `refine-pbi` comment if present, and the source. Not guessed. Map each Task to its repo.
 3. Per repo: `repositoryType` and `defaultBranch` from `Pxp.Unity.Agents.Policy/inventory/repositories.json` (`[GLB-002]`; never local git).
 4. Current state names from `Get-WorkItem.ps1` output / `ado/README.md`. Do not hard-code beyond the snapshot below.
-5. Save what subagents need to `inputs/` in the run folder, once: `acceptance-criteria.txt`, `scope.txt`, `tid.txt` (Technical Implementation Details and any older `refine-pbi` comment), and `task-<TaskId>.txt` per Task (title and full description). Briefs give these paths, not the text. Then write the first `ledger.md` and an empty `conditions.md`.
+5. Published packages. For each repo slice that ships as an npm package, find the host apps that depend on it, and read each host's `package.json` range **and** its `package-lock.json` locked version on `origin/<host defaultBranch>` ([reference.md](reference.md#package-and-host)). Record both in the ledger. No host found: no bump is needed; say so in the ledger.
+6. Save what subagents need to `inputs/` in the run folder, once. Read work items as UTF-8 and check the text for damaged characters before saving ([reference.md](reference.md#work-item-text)): `acceptance-criteria.txt`, `scope.txt`, `tid.txt` (Technical Implementation Details and any older `refine-pbi` comment), and `task-<TaskId>.txt` per Task (title and full description). Briefs give these paths, not the text. Then write the first `ledger.md` and an empty `conditions.md`.
 
 ## Routing
 
@@ -114,7 +119,7 @@ build-pbi <PBIId>:
 - [ ] QA on PBI branch against every AC line (max 3 loops)
 - [ ] Final PR PBI branch → defaultBranch (ready, linked, test plan)
 - [ ] Comment PBI; PBI stays Committed
-- [ ] Report
+- [ ] Report, naming --bump as the next step when a host installs the package
 ```
 
 ### 1. PBI state at start
@@ -140,7 +145,7 @@ For each Task (Task ID order unless the user ordered them):
 5. **PR.** `New-PullRequest.ps1 -Repo <repo> -Source <task branch> -Target <PBI branch> -Title "AB#<TaskId> <intent>" -Description (Get-Content -Raw <run folder>/pr/<TaskId>.md)`. The description is the file the primary wrote, per [reference.md](reference.md#task-pr-description) (`[ADO-004]`); open the PR from the file without recomposing it. Name PRs `PR !<id>`, never `#<id>` (`[ADO-013]`).
 6. **Link.** `Set-WorkItemPullRequestLink.ps1 -WorkItemId <TaskId>,<PBIId> -PullRequestId <id>`; verify both sides (`link-task-to-pull-request` procedure).
 7. **Review.** Launch the reviews in **one** message, in parallel, each a fresh subagent that did not write the code:
-   - **Code**: `<leadReviewer>` (e.g. `backend-quality-agent`), following `orchestration/workflows/review-pull-request.md` on the task PR diff (`origin/<PBI branch>...<task branch>`). May add tests; may not change behaviour. Checks [sonar-rules.md](sonar-rules.md) on added C# lines; a hit is must-fix. `VERDICT: PASS | REWORK`.
+   - **Code**: `<leadReviewer>` (e.g. `backend-quality-agent`), following `orchestration/workflows/review-pull-request.md` on the task PR diff (`origin/<PBI branch>...<task branch>`). May add tests; may not change behaviour. Checks [sonar-rules.md](sonar-rules.md) on added C# lines; a hit is must-fix. For UI hidden by environment, checks the gate's result on Dev, QA, Stage and Production against the Task; compares every quoted UI text with `inputs/` character for character. `VERDICT: PASS | REWORK`.
    - **Security** (only if routed): `security-review-agent`. `VERDICT: PASS | FAIL | STOP-CLASS-1`.
    - **DB** (only when the diff has DB files: `**/*.Db/**`, `*.sql`, `*.sqlproj`, `*.refactorlog`, `**/Migrations/**`, EF `DbContext`/entity configuration, Dapper SQL): `<leadReviewer>` applying the `review-db-pr` checklist ([../review-db-pr/reference.md](../review-db-pr/reference.md)), prompt in [reference.md](reference.md#db-review-prompt). `VERDICT: PASS | REWORK | STOP-CLASS-3`. `STOP-CLASS-3` stops like `STOP-CLASS-1`.
    - Each reviewer writes its report to `reports/<TaskId>-<role>-r<round>.md` and records its own verdict on the PR with `New-PullRequestThread.ps1` (`review_record: …`, at most 1,500 characters: verdict, head SHA, must-fix lines, conditions). It hands back the reviewer block with the thread id. The orchestrator does not rewrite verdicts into threads.
@@ -157,7 +162,7 @@ A Task spanning repos is split into one slice per repo, each committed as `AB#<T
 
 ### 4. QA
 
-After every Task of the repo slice is merged, launch one fresh QA subagent (the resolved `<leadReviewer>` role in QA mode, prompt in [reference.md](reference.md#qa-prompt)) on `origin/<PBI branch>`. It runs the app the way the repo documents and checks **every** AC line: `PASS | FAIL | UNVERIFIABLE`. `VERDICT: VERIFIED` only if every line passes. `UNVERIFIABLE` never counts as pass. Its report goes to `reports/qa-r<round>.md`; it posts nothing itself. Record the result and its head SHA in `ledger.md`.
+After every Task of the repo slice is merged, launch one fresh QA subagent (the resolved `<leadReviewer>` role in QA mode, prompt in [reference.md](reference.md#qa-prompt)) on `origin/<PBI branch>`. It runs the app the way the repo documents and checks **every** AC line: `PASS | FAIL | UNVERIFIABLE`. `VERDICT: VERIFIED` only if every line passes. `UNVERIFIABLE` never counts as pass. If QA ran a host app with a branch-built package linked or copied into `node_modules`, its handback says so (`LINKED`) and lists every package it had to add by hand (`ADDED-BY-HAND`): that run does not prove the deployed host works, and each added package is a finding for `--bump`. Its report goes to `reports/qa-r<round>.md`; it posts nothing itself. Record the result and its head SHA in `ledger.md`.
 
 On `NOT VERIFIED`: the primary, given the QA report's path, fixes on a new branch `<PBI branch>-qa-<n>` from `origin/<PBI branch>`, commit `AB#<TaskId> Address QA: …` (the Task whose scope owns the defect, else `AB#<PBIId>`), task PR → PBI branch, code review, then **per-PR merge direction** as in step 3.9–3.10. Re-run QA. After 3 QA loops: stop, comment, report. Tasks already `Done` stay `Done`; the PBI stays `Committed`.
 
@@ -169,12 +174,12 @@ Freshness gate. Then:
 2. `Set-WorkItemPullRequestLink.ps1 -WorkItemId <PBIId>,<TaskIds…> -PullRequestId <id>`.
 3. Name the routed human gates and reviewers in the description (change class). Required reviewers come from branch policy.
 4. Rows in `conditions.md` that apply to `final PR` go into the description's Unresolved section; rows that apply to `approver` go into "For the approver to confirm". A row still `open` for a Task blocks the final PR. Keep the description in `pr/final.md`.
-5. Post the QA result (the criteria table from `reports/qa-r<round>.md`) as a thread on this PR and close it.
+5. Post the QA result (the criteria table from `reports/qa-r<round>.md`, with its `LINKED` and `ADDED-BY-HAND` lines) as a thread on this PR and close it.
 6. Never complete, never arm auto-complete on this PR.
 
 ### 6. PBI comment
 
-`Add-WorkItemComment.ps1 -Id <PBIId>` with: repo, PBI branch, final PR link (`PR !<id>`), Task → task PR → squash SHA table, QA result, and "PBI stays Committed until the final PR merges to <defaultBranch> ([ADO-010])". HTML, no secrets.
+`Add-WorkItemComment.ps1 -Id <PBIId>` with: repo, PBI branch, final PR link (`PR !<id>`), Task → task PR → squash SHA table, QA result, and "PBI stays Committed until the final PR merges to <defaultBranch> ([ADO-010])". When a host installs the package, the comment names `build-pbi <PBIId> --bump` as the step after the merge and says the UI is not in the host until the bump is deployed. HTML, no secrets.
 
 ## Resume (`--resume`)
 
@@ -209,15 +214,26 @@ The resume is always offered as a New task card from the stopping session, never
 
 Limits: three review loops per follow-up PR, as for a Task. Follow-ups are numbered and can repeat while the final PR is active.
 
+## Bump (`--bump`)
+
+`build-pbi <PBIId> --bump`, run after a human merged the final PR of a repo slice that ships as an npm package, once per host app that installs it (found at load). Detail, commands and templates: [reference.md](reference.md#bump).
+
+1. **Gate.** Freshness gate, then resume reconcile. The library's final PR is `completed`, and the published package version contains its merge commit ([reference.md](reference.md#published-version)). If it is not published yet, or the published version cannot be read, say so and stop. Do not poll.
+2. **Branch.** From the host's current `origin/<defaultBranch>`, in its own worktree: `New-Branch.ps1 -Repo <host> -Branch <PBI branch>-bump -BaseRef <defaultBranch>`, then `git worktree add` outside the main clone.
+3. **Update.** Routing resolved on the host repo; the host's primary changes `package.json` and `package-lock.json` with `--legacy-peer-deps`, under the bump rules: keep the range operator and change only the number; change only this package and what it needs; a new third-party package takes the version in the library's own lock file; the npm version in the host's Dockerfile leaves the lock file unchanged. Commit `AB#<PBIId> Bump <package> to <version>`.
+4. **Change list.** Every library change between the old and the new locked version, not only this PBI's, and for each whether it is hidden on Stage and Production. Both go in the PR.
+5. **Verify.** Every translation key the library uses exists in the host's `en.json`; clean install, production build and unit tests pass; the new component selectors are in the built bundle; every `ADDED-BY-HAND` package from QA is now in the lock file.
+6. **PR.** One ready-for-review PR to the host's default branch, description from [reference.md](reference.md#bump-pr-description), linked to the PBI only. Run the routed independent review as in workflow step 3.7–3.8. Never merge it and never arm auto-complete. Update the ledger and comment the PBI.
+
+Report the bump PR and what follows: bump PR merges → Dev deployed → a person runs the `QA:` Task → `--close`.
+
 ## Close (`--close`)
 
-`build-pbi <PBIId> --close`, run after the human merged the final PR:
+`build-pbi <PBIId> --close`, run after the human merged the final PR (and, when a host installs the package, the bump PR):
 
-1. Freshness gate.
-2. `Get-PullRequest.ps1` on the final PR: status must be `completed` into the inventory `defaultBranch`.
-3. Every child Task is `Done` or descoped with a recorded reason. This includes each `QA:` Task: if one is not `Done`, stop and say a person still has to run it; never set it `Done`.
-4. QA recorded every AC line `PASS` (from the PBI comment); if not, stop.
-5. `Set-WorkItemState.ps1 -Id <PBIId> -State Done`; comment the merge commit.
+1. Read all of these before deciding: freshness verdict; each final PR and bump PR (`Get-PullRequest.ps1`), which must be `completed` into the inventory `defaultBranch`; every child Task, which must be `Done` or descoped with a recorded reason, a `QA:` Task included (a person runs it; never set it `Done`); QA recorded every AC line `PASS`; and, for each host, that `origin/<host defaultBranch>` locks a package version that contains the library's merge ([reference.md](reference.md#close-checks)).
+2. If anything fails, report **every** blocker in one list, each with what clears it, and stop. A host that still locks an older version offers `build-pbi <PBIId> --bump`.
+3. Otherwise `Set-WorkItemState.ps1 -Id <PBIId> -State Done`; comment the merge commits and each host's locked version.
 
 ## Output to the user
 
@@ -225,7 +241,8 @@ Limits: three review loops per follow-up PR, as for a Task. Follow-ups are numbe
 - Table: Task, task PR, squash SHA, review verdicts, state.
 - QA table: each AC line and result.
 - Stopped or skipped items (class 1/4, rework limit, declined merge, gate blocked) and what each needs.
-- Remaining human work: run each `QA:` Task; review and merge the final PR, then `build-pbi <PBIId> --close`. If findings come back on the final PR: `build-pbi <PBIId> --followup <source>`.
+- Remaining human work, in order: review and merge the final PR; when a host installs the package, `build-pbi <PBIId> --bump` once it is published, then merge the bump PR and deploy Dev; run each `QA:` Task; then `build-pbi <PBIId> --close`. Do not say the UI is available before the bump is deployed. If findings come back on the final PR: `build-pbi <PBIId> --followup <source>`.
+- QA's `LINKED` and `ADDED-BY-HAND` lines, when present.
 - Take the tables from `ledger.md`; do not rebuild them from the conversation.
 
 ## Additional resources

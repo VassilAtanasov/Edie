@@ -66,6 +66,7 @@ Repeat the acceptance-criterion block once per criterion the slice covers. Pair 
   <li><b>Persist:</b> {owner}. {evidence}</li>
   <li><b>Enforce:</b> {owner}. {evidence}</li>
   <li><b>Operator UI:</b> {library and Portal, or none}. {evidence}</li>
+  <li><b>Environment visibility:</b> Dev {shown|hidden}, QA {shown|hidden}, Stage {shown|hidden}, Production {shown|hidden}, by {exact gate: type and public member, from source}; or not gated.</li>
   <li><b>Peers:</b> {logical names via IServiceRepository, or none}</li>
   <li><b>Data / PCI:</b> {boundary, or not in scope}</li>
   <li><b>Contracts:</b> {only names evidenced in source or an accepted ADR}</li>
@@ -112,13 +113,17 @@ Title `QA: {PBI title}`.
 ```html
 <p><b>Goal:</b> A person confirms by hand that PBI {id} meets every acceptance criterion. Not for an agent: build-pbi does not implement or close this Task.</p>
 <p><b>When:</b> after the implementation Tasks are merged to the PBI branch and it is deployed to {environment, or unknown}.</p>
-<p><b>Needs:</b> {environment, accounts or roles, test data}. No real card numbers; use {named test fixture or BIN prefix}.</p>
+<p><b>Needs:</b> {environment, accounts or roles, test data}. {Library UI: {host} has {package} &gt;= {first version with this change, or "the version published from the library merge"} installed.} No real card numbers; use {named test fixture or BIN prefix}.</p>
 <ol>
   <li><b>AC 1 — {short name}.</b> GIVEN {context} WHEN {action} THEN {result}.<br>Steps: {what to do, where}. Expected: {what to see}.</li>
   <li><b>AC 2 — {short name}.</b> …</li>
 </ol>
 <p><b>Record:</b> PASS or FAIL per criterion as a comment on this Task; a FAIL becomes a Bug linked to PBI {id}.</p>
 ```
+
+Library UI shown in a host app: the When line instead reads "after the library's final PR is merged, the package is published, and {host}'s version bump PR (build-pbi --bump) is merged and deployed to {environment}. Not before: until then {host} installs the old version." Drop the `Library UI` sentence from Needs when no host is involved.
+
+When UI is gated by environment, the steps check it on each environment the person can reach, with the expected result from the implementation Task's Environment visibility line.
 
 Every acceptance criterion on the PBI appears once in the list. Steps name only screens, endpoints and data that exist in source or in Reference; a step that cannot be evidenced is written `unknown` with what is missing.
 
