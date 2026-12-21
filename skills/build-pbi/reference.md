@@ -24,8 +24,10 @@ Unity workspace root (adjust if the clone root differs):
   conditions.md        carried conditions and decisions
   inputs/              saved once: acceptance-criteria.txt, scope.txt, tid.txt, task-<TaskId>.txt,
                        followup-<n>-findings.md
-  reports/             <TaskId>-<role>-r<round>.md, fu<n>-<role>-r<round>.md, qa-r<round>.md
-  pr/                  <TaskId>.md, followup-<n>.md, followup-<n>-plan.md, final.md
+  reports/             <TaskId>-<role>-r<round>.md, fu<n>-<role>-r<round>.md, qa-r<round>.md,
+                       bump-<host>-<role>-r<round>.md
+  pr/                  <TaskId>.md, followup-<n>.md, followup-<n>-plan.md, final.md,
+                       bump-<host>.md
 ```
 
 - It is a working copy, not authority. Azure DevOps and `origin` decide; the folder is corrected to match them.
@@ -48,13 +50,29 @@ Order: <TaskId>, <TaskId>, …   Excluded: <TaskIds and why>
 | <TaskId> | Done | (deleted) | !<id> | <sha> | PASS | security PASS | 2 | <sha> | merged |
 | <TaskId> | In Progress | …-<TaskId> | !<id> | <sha> | PASS | security REWORK | 1 | - | rework |
 
-QA: <not run | VERIFIED n/m @ sha | NOT VERIFIED @ sha, round n>
+QA: <not run | VERIFIED n/m @ sha | NOT VERIFIED @ sha, round n>   Linked: <no | yes: what>   Added by hand: <none | packages>
 Final PR: <none | !id, status>
 Follow-up PRs into the PBI branch: <none | n: source, !id, squash sha>
+
+| Package | From repo | Host | Range | Locked (at load) | Published with merge | Bump PR | Host locks |
+|---|---|---|---|---|---|---|---|
+| <package> | <repo> | <host repo> | <range> | <version> @ <host sha> | <version, not yet, or unknown> | <none, or !id status> | <version> @ <host sha> |
+
+(or `Packages: none (no slice ships as a package, or no host installs it)`)
 Waiting on the user: <question, or none>
 ```
 
+`Locked (at load)` is read once at load and never rewritten. `Host locks` is read again at `--bump` and `--close`.
+
 `Stage` is one of: `not started`, `implementing`, `pr open`, `in review`, `rework`, `awaiting merge direction`, `merged`.
+
+## Work item text
+
+Quoted UI texts must reach `inputs/` exactly as the PBI has them. A Windows console with a non-UTF-8 code page damages dashes, middle dots and accented letters on the way through.
+
+- Before calling the `ado/*` scripts: `[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding`.
+- Write `inputs/` with `Set-Content -Encoding utf8` (or `Out-File -Encoding utf8`).
+- Before saving, search the text for U+FFFD (`�`), for mojibake such as `â€`, `Â·` or `Ã`, and for a `?` where the PBI shows a non-ASCII character. On a hit, read again with the encoding fixed. Never save damaged text, and never "repair" it by guessing the character.
 
 ## Resume reconcile
 
@@ -114,6 +132,8 @@ REPORT: <path>
 CRITERIA: <n> PASS, <n> FAIL, <n> UNVERIFIABLE
 FAILED: <criterion number> <one line>   (or none)
 NOT-EXERCISED: <one line each, or none>
+LINKED: no | yes: <package> <how: npm link | file: | copied dist> into <host>. Does not prove deployment.
+ADDED-BY-HAND: <package@version, one each, or none>
 ```
 
 ## Conditions file
@@ -150,10 +170,16 @@ $LASTEXITCODE   # 0 = InSync, 2 = Unreachable, other = stale
 | Verdict | Action |
 |---|---|
 | `InSync` | Proceed. |
-| `BehindRegenerate`, `BehindPull`, `Diverged`, `Inconsistent`, `NotGenerated`, `PolicyRepoMissing` | Stop. Show the JSON `Remediation` command (for `BehindRegenerate`: `pwsh -File <tooling>/workspace-setup/New-CursorWorkspace.ps1 -SkipClone <root>`; add `-EmitClaudeBindings` for Claude subagents) and ask the user to run it. |
+| `BehindRegenerate`, `BehindPull`, `Diverged`, `Inconsistent`, `NotGenerated`, `PolicyRepoMissing` | Stop. Show the JSON `Remediation` command (for `BehindRegenerate`: `pwsh -File <tooling>/workspace-setup/New-CursorWorkspace.ps1 -SkipClone <root>`) and ask the user to approve it. |
 | `Unreachable` | Stop unless the user directs this one action. Then add to the PR description: `Policy freshness: Unreachable at <UTC time>; proceeded on human direction ([GLB-071], ADR-0033 D5).` |
 
 Run it at every unit-of-work boundary: before the first ADO write, each Task start, each PR open, each merge, each state change.
+
+Refreshing:
+
+- The script's `Remediation` command omits `-EmitClaudeBindings`. When `<workspace root>/.claude/agents/` holds generated role files, add `-EmitClaudeBindings`, or the Claude subagents stay on the old policy while the gate reads `InSync`.
+- Policy can move several times in one day. Once the user approves a refresh, that approval covers later refreshes of the same kind (the same command) in this session: run them and report each one in a line (`Policy refreshed: <old sha> → <new sha>, <UTC time>`). The approval ends with the session and is never recorded in the ledger as standing.
+- After a refresh, resolve routing again before the next unit of work.
 
 ## Routing
 
@@ -235,6 +261,12 @@ is a must-fix with file:line and the rule id.
 Read every added loop for S3267, and the added lines for S3776, S3218, S3398, S3358,
 S3871, S2219, S2583, S6605 and S6603 (Sonar-only; no local build shows them).
 For S2583, look for a local assigned only inside a lambda and then tested or compared.
+If the diff hides or shows UI by environment: name the gate it uses and its result on
+Dev, QA, Stage and Production, and compare with the Task. A gate that means only "not
+production" (it shows on Stage) where the Task says Stage hides it is a must-fix.
+Compare every UI text the diff adds (template, translation file, constant) with the text
+quoted in the inputs files, character for character (dashes, middle dots, quotes, case).
+A difference is a must-fix.
 You may add tests; do not change product behaviour. Say if you added tests.
 Check the open conditions that apply to Task <TaskId> or to "all". Put anything a
 later Task, the final PR or the approver must honour in NEW-CONDITIONS, one line each.
@@ -322,6 +354,12 @@ UNVERIFIABLE. Never log PAN.
 Operator UI (Portal / ngx-translate): FAIL any label criterion if the host app
 (Portal localhost:1010) shows dotted keys instead of text.
 
+If you run a host app with a branch-built package linked or copied into its
+node_modules (npm link, file: path, copied dist), say so in LINKED and in the report:
+this proves the code, not the deployed host, whose lock file may pin an older version.
+List every package you had to add by hand to make the host start or build in
+ADDED-BY-HAND, with the version you used. Each is a finding for the version bump.
+
 VERIFIED only if every line is PASS.
 Write your full report to <RUN_FOLDER>/reports/qa-r<round>.md, with one table row per
 criterion and a list of what you did not exercise. Post nothing to Azure DevOps.
@@ -392,6 +430,133 @@ Check each `fix` row is done and nothing outside the plan changed.
 A changed test expectation with no plan row behind it is a must-fix.
 Report: reports/fu<n>-<role>-r<round>.md.
 ```
+
+## Bump
+
+Why: merging a library's final PR publishes a new package version, but `npm install` in the host follows `package-lock.json`, not the `package.json` range. A range such as `>=<old>` looks satisfied and still installs the locked old version. Rebuilding the host does not help; only a lock file change does.
+
+### Package and host
+
+At load, for each repo slice:
+
+1. Does it ship as a package? Look for a `package.json` with a `name` and a publish setup in the repo (for example `ng-packagr` / `ng-package.json`, a `projects/<lib>/package.json`, a `publishConfig`, or a pipeline YAML step that runs `npm publish`). For an embedded `<Repo>.Web/**` library, the package is the one under that folder. Record the package `name`.
+2. Which hosts install it? Search the `package.json` of each repo cloned in the workspace, on `origin/<defaultBranch>` (`git show origin/<defaultBranch>:<path>/package.json`), for that name under `dependencies` or `devDependencies`. A host is a repo whose inventory `repositoryType` is a deployable app. If the PBI names a host (for example "shown in the Portal") and none is found, stop and ask.
+3. For each host, read the range from `package.json` and the locked version from `package-lock.json` on `origin/<defaultBranch>`: `packages["node_modules/<name>"].version` (lockfile v2/v3) or `dependencies["<name>"].version` (v1). Record both with the host's head SHA.
+
+No package, or no host: `Packages: none` in the ledger. The final report does not mention `--bump`.
+
+### Published version
+
+Tooling has no script that reads pipeline runs or npm feed versions. Read the feed with npm itself, read-only, from the host's folder so its `.npmrc` registry and the user's existing npm sign-in apply:
+
+```powershell
+npm view <name> versions --json          # what is published
+npm view <name>@<version> gitHead time --json
+```
+
+The version "contains the merge" when one of these shows it, in this order:
+
+1. `gitHead` of that version is the library's final-PR merge commit, or descends from it (`git merge-base --is-ancestor <merge sha> <gitHead>` in the library repo).
+2. A git tag for that version in the library repo points at a commit that contains the merge (`git tag --contains <merge sha>`).
+3. The library's published `package.json` on `origin/<defaultBranch>` at or after the merge carries that version, and `npm view` lists it.
+
+If `npm view` fails (no sign-in, registry unreachable) or none of the three gives evidence, stop and ask the user for the version the library pipeline published from the merge, and where they read it. Do not call the Azure DevOps REST API by hand, do not invent a Tooling script, and do not take the newest version on trust. Not published yet: say so with the newest published version and stop; the user runs `--bump` again later.
+
+### Bump rules
+
+The host's primary (routing resolved on the host repo) makes the change in the bump worktree:
+
+- **Range operator.** Keep the operator, change only the number: `">=<old>"` becomes `">=<new>"`, `"^<old>"` becomes `"^<new>"`. Never change the operator; an extra push to fix it resets reviewers' votes.
+- **Scope.** Change only this package and what it needs. Run `npm install <name>@<new> --legacy-peer-deps` (or edit `package.json` and run `npm install --legacy-peer-deps`). Never `npm update`, never `npm audit fix`. Then `git diff package-lock.json`: every changed entry must be this package or one of its dependencies.
+- **New third-party packages** (peer or direct dependencies the new version needs and the host lacks, and each `ADDED-BY-HAND` package from QA): use the version the library's own `package-lock.json` resolves at the merge, not the newest. The library was tested with that one; the newest may bring a release days old and dozens of extra packages.
+- **npm version.** Read the npm (or Node) version from the host's `Dockerfile` (`FROM node:<v>`, `npm install -g npm@<v>`). After the change, run `npx -y npm@<that version> install --package-lock-only --legacy-peer-deps` and confirm `package-lock.json` does not change. If it does, use that npm for the change instead; a lock file the build image rewrites is not what was reviewed.
+- Commit `AB#<PBIId> Bump <name> to <new>` with body `Parent PBI AB#<PBIId>.` and the old version.
+
+### Change list
+
+The bump ships every library change between the two locked versions, not only this PBI's.
+
+1. Map `<old>` and `<new>` to library commits as in [Published version](#published-version). If `<old>` cannot be mapped, use the first library commit after `<old>`'s publish `time` and say so.
+2. `git log --first-parent --format='%h %s' <old commit>..<new commit>` on the library's default branch: one row per merged PR, with its `AB#` work item.
+3. For each row that changes UI, find how it is hidden by environment in source (the library's own environment or feature-flag gate) and record the result on Stage and Production: `hidden`, `shown`, or `unknown`. A gate that only means "not production" is `shown` on Stage.
+4. Put the table in the PR, and list the `shown` rows other than this PBI's under "For the approver to confirm".
+
+### Verify
+
+In the bump worktree, before the PR:
+
+- Every ngx-translate key the library's templates and code use exists in the host's `src/assets/i18n/en.json` (and in sibling locales that already have the parent block). A missing key is a fix in this PR, or a stop if its text is not in any PBI.
+- Clean install (`npm ci`, after removing `node_modules`), production build (the host's documented production build command), unit tests (the host's documented test command, headless). All pass.
+- The new component selectors from this PBI appear in the built bundle (`Get-ChildItem <dist> -Recurse -Filter *.js | Select-String -SimpleMatch '<selector>' -List`).
+- Nothing linked or copied: `node_modules/<name>/package.json` shows `<new>` from the registry.
+
+Record each result in `reports/bump-<host>-impl-r<round>.md`.
+
+### Bump prompt
+
+```text
+Operate as <PRIMARY> for <host repo>. Read Pxp.Unity.Agents.Policy/agents/<primary>.md.
+Worktree: <ABS_WORKTREE>   Branch: <PBI branch>-bump (from origin/<defaultBranch>)
+Bump <name> from <old> (range "<range>") to <new>. Parent PBI AB#<PBIId>.
+Run folder: <RUN_FOLDER>. Read <EDIE_SKILLS>/build-pbi/reference.md sections
+"Bump rules", "Change list" and "Verify", and follow them exactly.
+Library repo for the change list and its lock file: <ABS_LIBRARY_REPO> at <merge sha>.
+Packages QA added by hand: <list or none>.
+Change only package.json, package-lock.json and, if keys are missing, the host's
+locale files. Never log secrets or npm tokens.
+Write the PR description to pr/bump-<host>.md and the report to
+reports/bump-<host>-impl-r<round>.md. End with the implementer handback block.
+```
+
+Review it as a task PR (code review prompt, diff `origin/<defaultBranch>...<PBI branch>-bump`), plus: "Check the range operator is unchanged, every lock file change belongs to `<name>` or its needs, new third-party versions match the library's lock file, and the change list's Stage and Production column is right."
+
+### Bump PR description
+
+```markdown
+AB#<PBIId> — Bump <name> from <old> to <new> in <host>. Parent PBI AB#<PBIId>.
+
+## Why
+<host> locks <name> <old>. The library change from PR !<library final PR> is published in <new>;
+without this PR it never reaches <host>.
+
+## Changes
+- package.json: "<range old>" → "<range new>" (operator unchanged)
+- package-lock.json: <name> and its needs only; new packages: <name@version from the library lock, or none>
+- Locale files: <keys added, or none>
+- Lock file unchanged under npm <Dockerfile version>: yes
+
+## Library changes this bump ships (<old> → <new>)
+| Library PR | Work item | Change | Stage | Production |
+|---|---|---|---|---|
+| PR !<id> | AB#<id> | <one line> | hidden / shown / unknown | hidden / shown / unknown |
+
+## Verification
+Clean install, production build, unit tests: <results>. Selectors in bundle: <list>.
+Translation keys present in en.json: <n of n>.
+
+## For the approver to confirm
+<every `shown` row other than this PBI's; or none>
+
+## After merge
+Dev deploy → a person runs the QA: Task AB#<id> → `build-pbi <PBIId> --close`.
+
+## Gates
+Reviewers: <list>. Policy freshness: <InSync @ sha | disclosure line>.
+```
+
+### Close checks
+
+`--close` reads all of these before it stops, and reports every failure at once:
+
+| Check | Read with | Clears it |
+|---|---|---|
+| Freshness | `Test-PolicySnapshotFreshness.ps1` | the approved refresh |
+| Each final PR and bump PR `completed` into `defaultBranch` | `Get-PullRequest.ps1` | a human merge |
+| Each child Task `Done` or descoped with a reason | `Get-WorkItemChildren.ps1`, `Get-WorkItem.ps1` | the Task owner; a `QA:` Task only by the person who runs it |
+| QA recorded every AC line `PASS` | the PBI comment, `ledger.md` | QA again |
+| Each host locks a version containing the merge | `git fetch`; `git show origin/<host defaultBranch>:package-lock.json`, compared with [Published version](#published-version) | `build-pbi <PBIId> --bump`, then its human merge |
+
+A host whose default branch locks an older version is a blocker even when its bump PR is open: the PR is not merged yet.
 
 ## Merge direction question
 
@@ -488,7 +653,11 @@ In ADO markdown name PRs `PR !<id>`; in repository Markdown use the full link `[
 <tr><td>AB#<TaskId></td><td>PR !<id></td><td><sha></td><td>Done</td></tr></table>
 <p>QA: <VERIFIED | NOT VERIFIED>, <n>/<m> criteria PASS.</p>
 <p>PBI stays Committed until PR !<id> merges to <defaultBranch> ([ADO-010]). Close with <code>build-pbi <PBIId> --close</code>.</p>
+<!-- only when a host installs the package: -->
+<p>The UI is not in <host> until its version bump is deployed: <host> locks <package> <locked version>. Order: PR !<id> merges → <package> published → <code>build-pbi <PBIId> --bump</code> opens the bump PR → it merges → Dev deployed → the QA: Task → <code>--close</code>.</p>
 ```
+
+After `--bump`, add a comment: `<p><b>build-pbi --bump</b>: <host> bump PR !<id> to <package> <version>, ready for review. The UI reaches Dev once it merges and Dev is deployed.</p>`.
 
 Pass long comments through a file variable, never secrets on the command line.
 
@@ -514,3 +683,7 @@ Pass long comments through a file variable, never secrets on the command line.
 | Run folder missing on `--resume` | unchanged | ask whether to continue without carried conditions |
 | Final PR completed or abandoned at `--followup` | unchanged | needs its own work item |
 | A follow-up finding changes AC or Scope | unchanged | the finding and the criterion it touches |
+| `--bump`: library final PR not completed | unchanged | the PR and its status |
+| `--bump`: no published version contains the merge, or it cannot be read | unchanged | newest published version; run `--bump` again once published, or the user names the version |
+| `--bump`: a lock file change outside the package and its needs, or a lock rewrite under the Dockerfile npm | bump branch, no PR | the entries; ask the user |
+| `--close`: any check fails | unchanged | every failing check and what clears it, in one list |

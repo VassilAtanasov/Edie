@@ -43,6 +43,10 @@ The user names a PBI ID (or a work-item URL containing it) and wants that PBI ma
 - Resolve `ado/*` script names from `Pxp.Unity.Agents.Tooling/ado/README.md` at use time. Prefer those scripts.
 - If the PBI was discovered as someone else's item and the user did not name that ID, do not file Tasks (`ADO-012`). Naming the PBI ID counts as naming it.
 - **Portal i18n:** a library UI acceptance criterion that adds ngx-translate keys includes the Portal locale change in that criterion's coding detail (Bug 309212). Portal loads `Pxp.Unity.Portal.Web/src/assets/i18n/*.json` only. Do not file that slice as a separate Task; it belongs to the Task that adds the keys.
+- **Environment visibility.** When UI is hidden or shown by environment, the Task states the expected result on Dev, QA, Stage and Production, and the exact gate (type and member, from source) that gives each result. A gate that means only "not production" shows on Stage; say so if that is not what the PBI wants.
+- **Only public APIs as options.** Before offering an API, member or service as an implementation option (in a question or in coding detail), confirm in source that the implementer can call it: public, exported, and reachable from the library. A private member is not an option.
+- **Quoted UI texts are copied exactly.** Read work items as UTF-8 (build-pbi [reference.md](../build-pbi/reference.md#work-item-text)). Before showing the drafts, compare every UI text quoted in a Task with the PBI, character for character (dashes, middle dots, quotes, case), and fix any difference.
+- **Library UI shown in a host app.** When the change ships in a package a host app installs (for example an Angular library the Portal consumes), the host's version bump is a `build-pbi --bump` step, not a Task: it can start only after the library's final PR merges and the package is published. The `QA:` Task's "When" names the bumped and deployed host, and its "Needs" names the minimum package version ([reference.md](reference.md#qa-task)).
 
 ## Inputs
 
